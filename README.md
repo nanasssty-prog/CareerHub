@@ -1,1 +1,2 @@
 Ссылка на репозиторий: https://github.com/nanasssty-prog/CareerHub
+Ссылка на MongoDB базу: https://cloud.mongodb.com/v2/6af3bab7c6d57acfeaf583d3#/explorer/6af3bb47e74dea69b3ef3f7f/CareerHubMongoDB/vacancies/find

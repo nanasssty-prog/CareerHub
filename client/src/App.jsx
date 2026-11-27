@@ -1,5 +1,6 @@
 import React from "react";
 import VacancyList from "./components/VacancyList";
+import Chat from "./components/Chat";
 
 function App() {
   return (
@@ -7,6 +8,7 @@ function App() {
       <h1 className="text-center">CareerHub: Управление вакансиями</h1>
       <hr />
       <VacancyList />
+      <Chat />
     </div>
   );
 }

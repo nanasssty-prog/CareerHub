@@ -37,6 +37,14 @@ app.get("/profile", authMiddleware, (req, res) => {
   });
 });
 
+app.get("/health", (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  res.status(dbReady ? 200 : 503).json({
+    status: dbReady ? "ok" : "degraded",
+    dbConnected: dbReady,
+  });
+});
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {

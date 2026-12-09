@@ -1,142 +1,59 @@
 const express = require("express");
-const router = express.Router();
+const vacancyController = require("../controllers/vacancyController");
 const authMiddleware = require("../middleware/auth");
-const isAdmin = require("../middleware/isAdmin");
+const requireRole = require("../middleware/requireRole");
+const { validateBody } = require("../middleware/validate");
 
-const Vacancy = require("../models/vacancy");
+const router = express.Router();
 
-router.get("/", async (req, res, next) => {
-  try {
-    const { search } = req.query;
-    let query = {};
+router.get("/", authMiddleware.optionalAuth, vacancyController.getAllVacancies);
+router.get("/:id", authMiddleware.optionalAuth, vacancyController.getVacancyById);
 
-    if (search) {
-      query = {
-        $or: [
-          { title: { $regex: search, $options: "i" } },
-          { companyName: { $regex: search, $options: "i" } },
-          { skillsRequired: { $regex: search, $options: "i" } },
-        ],
-      };
-    }
+router.post(
+  "/",
+  authMiddleware,
+  requireRole("employer", "admin"),
+  validateBody({
+    title: { required: true, minLength: 2, maxLength: 140 },
+    companyName: { required: true, minLength: 2, maxLength: 120 },
+    salaryFrom: { number: true },
+    salaryTo: { number: true },
+  }),
+  vacancyController.createVacancy,
+);
 
-    const vacancies = await Vacancy.find(query);
+router.put(
+  "/:id",
+  authMiddleware,
+  requireRole("employer", "admin"),
+  validateBody({
+    title: { minLength: 2, maxLength: 140 },
+    companyName: { minLength: 2, maxLength: 120 },
+    salaryFrom: { number: true },
+    salaryTo: { number: true },
+  }),
+  vacancyController.updateVacancy,
+);
 
-    const formattedVacancies = vacancies.map((v) => {
-      const doc = v.toObject();
-      doc.id = doc._id;
-      return doc;
-    });
+router.delete(
+  "/:id",
+  authMiddleware,
+  requireRole("employer", "admin"),
+  vacancyController.deleteVacancy,
+);
 
-    res.json(formattedVacancies);
-  } catch (err) {
-    next(err);
-  }
-});
+router.post(
+  "/:id/responses",
+  authMiddleware,
+  requireRole("employee", "admin"),
+  vacancyController.applyToVacancy,
+);
 
-router.get("/:id", async (req, res, next) => {
-  try {
-    const vacancy = await Vacancy.findById(req.params.id);
-    if (!vacancy) return res.status(404).json({ error: "Вакансия не найдена" });
-
-    const doc = vacancy.toObject();
-    doc.id = doc._id;
-    res.json(doc);
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post("/", async (req, res, next) => {
-  try {
-    const { title, companyName, salaryFrom, salaryTo, skillsRequired } =
-      req.body || {};
-    if (!title || !companyName) {
-      return res
-        .status(400)
-        .json({ error: "Поля 'title' и 'companyName' обязательны" });
-    }
-
-    const newVacancy = await Vacancy.create({
-      title,
-      companyName,
-      salaryFrom: salaryFrom ? Number(salaryFrom) : null,
-      salaryTo: salaryTo ? Number(salaryTo) : null,
-      skillsRequired: skillsRequired || "",
-      responses: [],
-    });
-
-    const doc = newVacancy.toObject();
-    doc.id = doc._id;
-    res.status(201).json(doc);
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.put("/:id", async (req, res, next) => {
-  try {
-    const { title, companyName, salaryFrom, salaryTo, skillsRequired } =
-      req.body || {};
-    if (!title || !companyName) {
-      return res
-        .status(400)
-        .json({ error: "Поля 'title' и 'companyName' обязательны" });
-    }
-
-    const updatedVacancy = await Vacancy.findByIdAndUpdate(
-      req.params.id,
-      { title, companyName, salaryFrom, salaryTo, skillsRequired },
-      { new: true },
-    );
-
-    if (!updatedVacancy)
-      return res.status(404).json({ error: "Вакансия не найдена" });
-
-    const doc = updatedVacancy.toObject();
-    doc.id = doc._id;
-    res.json(doc);
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.delete("/:id", authMiddleware, isAdmin, async (req, res, next) => {
-  try {
-    const deletedVacancy = await Vacancy.findByIdAndDelete(req.params.id);
-    if (!deletedVacancy)
-      return res.status(404).json({ error: "Вакансия не найдена" });
-
-    res.json({ message: `Вакансия успешно удалена` });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post("/:id/responses", async (req, res, next) => {
-  try {
-    const { candidateName, coverLetter } = req.body;
-    if (!candidateName) {
-      return res.status(400).json({ error: "Имя кандидата обязательно" });
-    }
-
-    const vacancy = await Vacancy.findById(req.params.id);
-    if (!vacancy) return res.status(404).json({ error: "Вакансия не найдена" });
-
-    vacancy.responses.push({
-      candidateName,
-      coverLetter: coverLetter || "",
-    });
-
-    await vacancy.save();
-
-    res.status(201).json({
-      message: "Отклик успешно добавлен!",
-      responses: vacancy.responses,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+router.patch(
+  "/:id/responses/:responseId",
+  authMiddleware,
+  requireRole("employer", "admin"),
+  vacancyController.updateResponseStatus,
+);
 
 module.exports = router;

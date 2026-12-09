@@ -1,23 +1,22 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 
 export function useCrud({ fetchItems, addItem, updateItem, deleteItem }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
 
   const loadData = useCallback(
-    async (query = "") => {
+    async (params = {}) => {
       setLoading(true);
       setError(null);
       try {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-
-        const response = await fetchItems(query);
+        const response = await fetchItems(params);
         setItems(response.data);
       } catch (err) {
-        console.error(err);
         setError(
-          "Не удалось загрузить данные с сервера. Проверьте подключение.",
+          err.response?.data?.error ||
+            "Не удалось загрузить данные с сервера. Проверьте подключение.",
         );
       } finally {
         setLoading(false);
@@ -26,14 +25,10 @@ export function useCrud({ fetchItems, addItem, updateItem, deleteItem }) {
     [fetchItems],
   );
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
   const create = async (newItemData) => {
-    const tempId = Date.now();
-    const optimisticItem = { id: tempId, ...newItemData };
-
+    setActionError(null);
+    const tempId = `temp-${Date.now()}`;
+    const optimisticItem = { id: tempId, responses: [], ...newItemData };
     setItems((prev) => [optimisticItem, ...prev]);
 
     try {
@@ -45,12 +40,13 @@ export function useCrud({ fetchItems, addItem, updateItem, deleteItem }) {
       return true;
     } catch (err) {
       setItems((prev) => prev.filter((item) => item.id !== tempId));
-      alert("Ошибка при добавлении на сервере!");
+      setActionError(err.response?.data?.error || "Ошибка при добавлении записи.");
       return false;
     }
   };
 
   const update = async (id, updatedFields) => {
+    setActionError(null);
     const originalItems = [...items];
     setItems((prev) =>
       prev.map((item) =>
@@ -59,16 +55,20 @@ export function useCrud({ fetchItems, addItem, updateItem, deleteItem }) {
     );
 
     try {
-      await updateItem(id, updatedFields);
+      const response = await updateItem(id, updatedFields);
+      setItems((prev) =>
+        prev.map((item) => (item.id === id ? response.data : item)),
+      );
       return true;
     } catch (err) {
       setItems(originalItems);
-      alert("Ошибка при сохранении изменений!");
+      setActionError(err.response?.data?.error || "Ошибка при сохранении изменений.");
       return false;
     }
   };
 
   const remove = async (id) => {
+    setActionError(null);
     const originalItems = [...items];
     setItems((prev) => prev.filter((item) => item.id !== id));
 
@@ -77,10 +77,21 @@ export function useCrud({ fetchItems, addItem, updateItem, deleteItem }) {
       return true;
     } catch (err) {
       setItems(originalItems);
-      alert("Ошибка при удалении!");
+      setActionError(err.response?.data?.error || "Ошибка при удалении.");
       return false;
     }
   };
 
-  return { items, loading, error, create, update, remove, reload: loadData };
+  return {
+    items,
+    setItems,
+    loading,
+    error,
+    actionError,
+    setActionError,
+    create,
+    update,
+    remove,
+    reload: loadData,
+  };
 }

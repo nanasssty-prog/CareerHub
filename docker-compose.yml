@@ -1,19 +1,50 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: careerhub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-careerhub_user}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-careerhub_user_pass}
+      POSTGRES_DB: ${PG_DATABASE:-CareerHub_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-careerhub_user} -d ${PG_DATABASE:-CareerHub_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  adminer:
+    image: adminer:latest
+    container_name: careerhub-adminer
+    restart: unless-stopped
+    ports:
+      - "${ADMINER_PORT:-8082}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend_net
+      - frontend_net
+
   db:
     image: mongo:7
     container_name: careerhub-mongo
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
-      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-careerhub_mongo_pass}
+      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME:-CareerHubMongoDB}
     volumes:
       - mongo_data:/data/db
     networks:
       - backend_net
     healthcheck:
-      test:
-        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -26,9 +57,9 @@ services:
     ports:
       - "${MONGO_EXPRESS_PORT:-8081}:8081"
     environment:
-      ME_CONFIG_MONGODB_ADMINUSERNAME: ${ME_CONFIG_MONGODB_ADMINUSERNAME}
-      ME_CONFIG_MONGODB_ADMINPASSWORD: ${ME_CONFIG_MONGODB_ADMINPASSWORD}
-      ME_CONFIG_MONGODB_URL: ${ME_CONFIG_MONGODB_URL}
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${ME_CONFIG_MONGODB_ADMINUSERNAME:-admin}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${ME_CONFIG_MONGODB_ADMINPASSWORD:-careerhub_mongo_pass}
+      ME_CONFIG_MONGODB_URL: ${ME_CONFIG_MONGODB_URL:-mongodb://admin:careerhub_mongo_pass@db:27017/}
       ME_CONFIG_BASICAUTH: ${ME_CONFIG_BASICAUTH:-false}
     depends_on:
       db:
@@ -46,22 +77,30 @@ services:
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     environment:
+      NODE_ENV: production
       PORT: 3000
-      MONGO_URI: ${MONGO_URI}
-      JWT_SECRET: ${JWT_SECRET}
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_USER: ${PG_USER:-careerhub_user}
+      PG_PASSWORD: ${PG_PASSWORD:-careerhub_user_pass}
+      PG_DATABASE: ${PG_DATABASE:-CareerHub_DB}
+      MONGO_URI: ${MONGO_URI:-mongodb://admin:careerhub_mongo_pass@db:27017/CareerHubMongoDB?authSource=admin}
+      JWT_SECRET: ${JWT_SECRET:-careerhub_super_secret_jwt_key}
     depends_on:
+      postgres:
+        condition: service_healthy
       db:
         condition: service_healthy
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          'node -e "fetch(''http://localhost:3000/health'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"',
+          'node -e "fetch(''http://localhost:3000/api/health'').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"',
         ]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 25s
     networks:
       - backend_net
       - frontend_net
@@ -70,6 +109,8 @@ services:
     build:
       context: ./client
       dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
     container_name: careerhub-frontend
     restart: unless-stopped
     ports:
@@ -81,6 +122,7 @@ services:
       - frontend_net
 
 volumes:
+  pg_data:
   mongo_data:
 
 networks:

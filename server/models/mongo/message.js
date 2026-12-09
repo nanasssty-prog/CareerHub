@@ -7,10 +7,18 @@ const messageSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    senderId: {
+      type: Number,
+      default: null,
+    },
     sender: {
       type: String,
       required: true,
       default: "Пользователь",
+    },
+    senderRole: {
+      type: String,
+      default: "employee",
     },
     text: {
       type: String,
@@ -26,4 +34,5 @@ const messageSchema = new mongoose.Schema(
   },
 );
 
-module.exports = mongoose.model("Message", messageSchema);
+module.exports =
+  mongoose.models.Message || mongoose.model("Message", messageSchema);

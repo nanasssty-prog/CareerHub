@@ -1,47 +1,43 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
+import { useAuth } from "../context/AuthContext";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import RoleBadge from "./RoleBadge";
+import styles from "../styles/Layout.module.css";
 
-const SOCKET_URL = "http://localhost:3000";
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || window.location.origin;
 
 const ROOMS = [
-  { id: "general", label: "Общий чат" },
-  { id: "vacancies", label: "Вопросы по вакансиям" },
-  { id: "interviews", label: "Подготовка к собеседованиям" },
+  { id: "general", label: "Общий нетворкинг", desc: "Знакомства и карьерные новости" },
+  { id: "vacancies", label: "Вопросы по вакансиям", desc: "Общение с HR и работодателями" },
+  { id: "interviews", label: "Подготовка к интервью", desc: "Разбор задач и советы" },
+  { id: "tech", label: "Технологии и стек", desc: "React, Node.js, PostgreSQL, MongoDB" },
 ];
 
 export default function Chat() {
-  const [socket] = useState(() => io(SOCKET_URL, { autoConnect: false }));
+  const { user, token } = useAuth();
+  const [room, setRoom] = useLocalStorage("careerhub_chat_room", "general");
   const [isConnected, setIsConnected] = useState(false);
-  const [room, setRoom] = useState("general");
-  const [nameInput, setNameInput] = useState("");
-  const [username, setUsername] = useState("");
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState("");
-
-  const usernameRef = useRef("");
-
-  useEffect(() => {
-    usernameRef.current = username;
-  }, [username]);
-
-  const applyName = () => {
-    setUsername(nameInput.trim());
-  };
+  const socketRef = useRef(null);
+  const bottomRef = useRef(null);
 
   useEffect(() => {
+    const socket = io(SOCKET_URL, {
+      auth: { token },
+      transports: ["websocket", "polling"],
+    });
+    socketRef.current = socket;
+
     const handleConnect = () => {
       setIsConnected(true);
-      socket.emit("join_room", { room, username: usernameRef.current });
+      socket.emit("join_room", { room, username: user?.fullName });
     };
 
-    const handleDisconnect = () => {
-      setIsConnected(false);
-    };
+    const handleDisconnect = () => setIsConnected(false);
 
-    const handleRoomHistory = ({
-      room: historyRoom,
-      messages: historyMessages,
-    }) => {
+    const handleRoomHistory = ({ room: historyRoom, messages: historyMessages }) => {
       if (historyRoom === room) {
         setMessages(historyMessages || []);
       }
@@ -58,194 +54,137 @@ export default function Chat() {
     socket.on("room_history", handleRoomHistory);
     socket.on("chat_message", handleChatMessage);
 
-    if (!socket.connected) {
-      socket.connect();
-    } else {
-      socket.emit("join_room", { room, username: usernameRef.current });
-    }
-
     return () => {
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
       socket.off("room_history", handleRoomHistory);
       socket.off("chat_message", handleChatMessage);
-    };
-  }, [socket, room]);
-
-  useEffect(() => {
-    return () => {
       socket.disconnect();
     };
-  }, [socket]);
+  }, [token, room, user?.fullName]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   const handleSend = (e) => {
     e.preventDefault();
     const trimmed = inputText.trim();
-    if (!trimmed) return;
+    if (!trimmed || !socketRef.current) return;
 
-    const currentSender = nameInput.trim() || usernameRef.current || undefined;
-    if (nameInput.trim() && nameInput.trim() !== username) {
-      setUsername(nameInput.trim());
-    }
-
-    socket.emit("chat_message", {
+    socketRef.current.emit("chat_message", {
       room,
-      sender: currentSender,
+      sender: user?.fullName,
       text: trimmed,
     });
     setInputText("");
   };
 
+  const activeRoomObj = ROOMS.find((r) => r.id === room) || ROOMS[0];
+
   return (
-    <section
-      style={{
-        marginTop: "32px",
-        padding: "20px",
-        border: "1px solid #d1d5db",
-        borderRadius: "8px",
-        backgroundColor: "#ffffff",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "16px",
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Онлайн-чат CareerHub</h2>
-        <span
-          style={{
-            fontSize: "14px",
-            color: isConnected ? "#15803d" : "#b91c1c",
-            fontWeight: 600,
-          }}
-        >
-          {isConnected ? "● Подключено" : "○ Отключено"}
-        </span>
-      </div>
+    <div className={styles.chatGrid}>
+      <aside className="ch-card p-3">
+        <div className="d-flex justify-content-between align-items-center mb-3">
+          <h5 className="fw-bold mb-0">Комнаты</h5>
+          <span
+            className={`badge ${isConnected ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis"}`}
+          >
+            {isConnected ? "● Онлайн" : "○ Офлайн"}
+          </span>
+        </div>
 
-      <div
-        style={{
-          display: "flex",
-          gap: "12px",
-          flexWrap: "wrap",
-          marginBottom: "14px",
-        }}
-      >
-        <label style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span>Ваше имя:</span>
-          <input
-            type="text"
-            placeholder="Например, Анна или HR"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            onBlur={applyName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                applyName();
-              }
-            }}
-            style={{ padding: "6px 10px" }}
-          />
-        </label>
-
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        <div className="d-flex flex-column gap-2">
           {ROOMS.map((r) => (
             <button
               key={r.id}
               type="button"
               onClick={() => setRoom(r.id)}
-              style={{
-                padding: "6px 12px",
-                cursor: "pointer",
-                fontWeight: room === r.id ? 700 : 400,
-                backgroundColor: room === r.id ? "#dbeafe" : "#f3f4f6",
-                border: "1px solid #9ca3af",
-                borderRadius: "4px",
-              }}
+              className={`btn text-start p-2 border ${
+                room === r.id
+                  ? "bg-primary-subtle border-primary text-primary-emphasis"
+                  : "bg-white text-dark"
+              }`}
             >
-              {r.label}
+              <div className="fw-semibold small">{r.label}</div>
+              <div className="text-muted" style={{ fontSize: "0.75rem" }}>
+                {r.desc}
+              </div>
             </button>
           ))}
         </div>
-      </div>
 
-      <div
-        style={{
-          height: "280px",
-          overflowY: "auto",
-          padding: "12px",
-          border: "1px solid #e5e7eb",
-          borderRadius: "6px",
-          backgroundColor: "#f9fafb",
-          marginBottom: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        {messages.length === 0 ? (
-          <div style={{ color: "#6b7280" }}>
-            Сообщений в этой комнате пока нет. Напишите первым!
+        <div className="mt-3 pt-3 border-top small text-muted">
+          Вы вошли как:{" "}
+          <div className="fw-semibold text-dark mt-1">{user?.fullName}</div>
+          <div className="mt-1">
+            <RoleBadge role={user?.role} />
           </div>
-        ) : (
-          messages.map((m) =>
-            m.isSystem ? (
-              <div
-                key={m._id || `${m.createdAt}-${m.text}`}
-                style={{
-                  textAlign: "center",
-                  fontSize: "13px",
-                  color: "#4b5563",
-                  fontStyle: "italic",
-                }}
-              >
-                {m.text}
-              </div>
-            ) : (
-              <div
-                key={m._id || `${m.createdAt}-${m.sender}-${m.text}`}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  backgroundColor: "#ffffff",
-                  border: "1px solid #e5e7eb",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "12px",
-                    color: "#374151",
-                    fontWeight: 600,
-                  }}
-                >
-                  {m.sender}
-                </div>
-                <div style={{ marginTop: "2px" }}>{m.text}</div>
-              </div>
-            ),
-          )
-        )}
-      </div>
+        </div>
+      </aside>
 
-      <form onSubmit={handleSend} style={{ display: "flex", gap: "8px" }}>
-        <input
-          type="text"
-          placeholder="Введите сообщение..."
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          style={{ flex: 1, padding: "8px 10px" }}
-        />
-        <button
-          type="submit"
-          style={{ padding: "8px 16px", cursor: "pointer" }}
-        >
-          Отправить
-        </button>
-      </form>
-    </section>
+      <section className="ch-card p-3 d-flex flex-column">
+        <div className="pb-2 mb-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <h5 className="fw-bold mb-0">{activeRoomObj.label}</h5>
+            <div className="small text-muted">{activeRoomObj.desc}</div>
+          </div>
+        </div>
+
+        <div className={`${styles.messagesBox} mb-3`}>
+          {messages.length === 0 ? (
+            <div className="text-muted text-center my-auto small">
+              Сообщений в этой комнате пока нет. Напишите первым!
+            </div>
+          ) : (
+            messages.map((m) =>
+              m.isSystem ? (
+                <div
+                  key={m._id || `${m.createdAt}-${m.text}`}
+                  className="text-center text-muted fst-italic small"
+                >
+                  {m.text}
+                </div>
+              ) : (
+                <div
+                  key={m._id || `${m.createdAt}-${m.sender}-${m.text}`}
+                  className={`p-2 px-3 rounded border ${
+                    m.senderId === user?.id
+                      ? "bg-primary-subtle border-primary-subtle align-self-end"
+                      : "bg-white align-self-start"
+                  }`}
+                  style={{ maxWidth: "82%" }}
+                >
+                  <div className="d-flex align-items-center gap-2 mb-1">
+                    <span className="small fw-bold text-dark">{m.sender}</span>
+                    {m.senderRole && <RoleBadge role={m.senderRole} />}
+                  </div>
+                  <div className="small">{m.text}</div>
+                </div>
+              ),
+            )
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <form onSubmit={handleSend} className="d-flex gap-2">
+          <input
+            type="text"
+            className="form-control"
+            placeholder="Напишите сообщение..."
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="btn btn-ch-primary px-4"
+            disabled={!isConnected}
+          >
+            Отправить
+          </button>
+        </form>
+      </section>
+    </div>
   );
 }
+
